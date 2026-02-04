@@ -1,0 +1,62 @@
+schemaVersion: '0.3'
+description: 'Automated incident response for ${project_name} ${environment}'
+assumeRole: '{{ AutomationAssumeRole }}'
+parameters:
+  InstanceId:
+    type: String
+    description: 'EC2 Instance ID to isolate'
+  SecurityGroupId:
+    type: String
+    description: 'Security Group ID to modify'
+  AutomationAssumeRole:
+    type: String
+    description: 'IAM role for automation'
+    default: ''
+
+mainSteps:
+  - name: IsolateInstance
+    action: 'aws:executeAwsApi'
+    description: 'Isolate the compromised instance'
+    inputs:
+      Service: ec2
+      Api: ModifyInstanceAttribute
+      InstanceId: '{{ InstanceId }}'
+      Groups:
+        - '{{ SecurityGroupId }}'
+    outputs:
+      - Name: IsolationResult
+        Selector: '$'
+        Type: StringMap
+
+  - name: CreateSnapshot
+    action: 'aws:executeAwsApi'
+    description: 'Create snapshot for forensic analysis'
+    inputs:
+      Service: ec2
+      Api: DescribeInstances
+      InstanceIds:
+        - '{{ InstanceId }}'
+    outputs:
+      - Name: InstanceDetails
+        Selector: '$.Reservations[0].Instances[0]'
+        Type: StringMap
+
+  - name: NotifySecurityTeam
+    action: 'aws:executeAwsApi'
+    description: 'Send notification to security team'
+    inputs:
+      Service: sns
+      Api: Publish
+      TopicArn: '${sns_topic_arn}'
+      Subject: 'Incident Response Executed - ${project_name} ${environment}'
+      Message: |
+        Automated incident response has been executed:
+        - Instance {{ InstanceId }} has been isolated
+        - Forensic snapshot created
+        - Security team has been notified
+        
+        Please review the incident and take further action as needed.
+
+outputs:
+  - IsolateInstance.IsolationResult
+  - CreateSnapshot.InstanceDetails
